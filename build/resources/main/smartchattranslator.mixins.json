@@ -4,7 +4,8 @@
   "compatibilityLevel": "JAVA_8",
   "client": [
     "MixinClientPlayNetworkHandler",
-    "MixinChatScreen"
+    "MixinChatScreen",
+    "MixinMinecraftTick"
   ],
   "injectors": {
     "defaultRequire": 1

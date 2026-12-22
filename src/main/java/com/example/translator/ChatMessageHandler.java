@@ -11,14 +11,12 @@ import net.minecraft.text.Text;
 public class ChatMessageHandler {
     public static void handleIncomingMessage(Text originalText) {
         TranslatorConfig cfg = SmartChatTranslator.getInstance().getConfig();
-        if (!cfg.isAutoTranslate()) return;
-
         String raw = originalText.getString().replaceAll("§[0-9a-fk-or]", "").trim();
         if (raw.isEmpty() || raw.startsWith("↳") || raw.startsWith("[Перевод]")) return;
 
-        // Не переводим русские сообщения (даже если в них есть ники/теги на английском)
         if ("ru".equals(cfg.getTargetLanguage()) && raw.matches(".*[А-яЁё].*")) return;
         if (!raw.matches(".*[a-zA-Z].*")) return;
+        if (raw.contains("slid into the lobby") || raw.contains("Tipping") || raw.contains("Connected.")) return;
 
         String playerName = null;
         String message = raw;
@@ -27,7 +25,7 @@ public class ChatMessageHandler {
             playerName = raw.substring(0, colon).trim();
             message = raw.substring(colon + 2).trim();
         }
-        if (message.length() < 2 || raw.contains("slid into the lobby") || raw.contains("Tipping") || raw.contains("Connected.")) return;
+        if (message.length() < 2) return;
 
         if (playerName != null && cfg.isAntiSpam()) {
             if (SmartChatTranslator.getInstance().getSpamFilter().isSpam(playerName, cfg.getSpamThreshold(), cfg.getSpamTimeWindow())) {
@@ -35,7 +33,19 @@ public class ChatMessageHandler {
             }
         }
 
-        final String cleanMsg = message;
+        if (!cfg.isAutoTranslate()) {
+            Style btnStyle = new Style()
+                .setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/ct_translate " + message))
+                .setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new LiteralText("§eНажми, чтобы перевести")));
+            originalText.append(new LiteralText(" §8[§bT§8]").setStyle(btnStyle));
+            return;
+        }
+
+        translateAndPrint(message);
+    }
+
+    public static void translateAndPrint(String cleanMsg) {
+        TranslatorConfig cfg = SmartChatTranslator.getInstance().getConfig();
         new Thread(() -> {
             String translated = SmartChatTranslator.getInstance().getTranslationService()
                 .translate(cleanMsg, "auto", cfg.getTargetLanguage());
@@ -57,15 +67,16 @@ public class ChatMessageHandler {
     public static boolean handleOutgoingMessage(String message) {
         TranslatorConfig cfg = SmartChatTranslator.getInstance().getConfig();
 
-        // Поддержка ?текст, ?!текст, !?текст и /msg ник ?текст
+        if (message.startsWith("/ct_translate ")) {
+            String target = message.substring(14).trim();
+            if (!target.isEmpty()) translateAndPrint(target);
+            return true;
+        }
+
         if (message.startsWith("?") || message.startsWith("!?") || message.contains(" ?")) {
             String prefix = "";
             String toTranslate = message;
-
-            if (message.startsWith("?!")) {
-                prefix = "!";
-                toTranslate = message.substring(2).trim();
-            } else if (message.startsWith("!?")) {
+            if (message.startsWith("?!") || message.startsWith("!?")) {
                 prefix = "!";
                 toTranslate = message.substring(2).trim();
             } else if (message.startsWith("?")) {
@@ -84,11 +95,7 @@ public class ChatMessageHandler {
                         .translate(finalText, "ru", "en");
                     if (translated != null && !translated.isEmpty()) {
                         Minecraft.getInstance().execute(() -> {
-                            if (Minecraft.getInstance().getNetworkHandler() != null) {
-                                Minecraft.getInstance().getNetworkHandler().sendPacket(
-                                    new ChatMessageC2SPacket(finalPrefix + translated)
-                                );
-                            }
+                            PacketBypass.sendDirect(new ChatMessageC2SPacket(finalPrefix + translated));
                         });
                     }
                 }).start();
@@ -96,11 +103,8 @@ public class ChatMessageHandler {
             }
         }
 
-        // Фикс глобального чата ! с максимальным приоритетом
         if (cfg.isFixGlobalChat() && message.startsWith("!")) {
-            if (Minecraft.getInstance().getNetworkHandler() != null) {
-                Minecraft.getInstance().getNetworkHandler().sendPacket(new ChatMessageC2SPacket(message));
-            }
+            PacketBypass.sendDirect(new ChatMessageC2SPacket(message));
             return true;
         }
 
