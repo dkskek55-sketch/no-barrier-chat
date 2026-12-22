@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// 3. Исправлено: добавлен priority = 99999 для перехвата раньше других модов
-@Mixin(value = ChatScreen.class, priority = 99999)
+// 3. Исправлено: добавлен priority = -10000 для перехвата раньше других модов
+@Mixin(value = ChatScreen.class, priority = -10000)
 public class MixinChatScreen {
     // 3. Исправлено: использование @Shadow вместо прямого обращения chatScreen.chatField
     @Shadow protected TextFieldWidget chatField;
@@ -32,7 +32,7 @@ public class MixinChatScreen {
 
                 if (ChatMessageHandler.handleOutgoingMessage(message)) {
                     ci.cancel();
-                    Minecraft.getInstance().openScreen(null);
+                    this.chatField.setText(""); Minecraft.getInstance().openScreen(null);
                 }
             }
         }
