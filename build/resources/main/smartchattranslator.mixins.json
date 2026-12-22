@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "com.example.translator.mixins",
+  "compatibilityLevel": "JAVA_8",
+  "client": [
+    "MixinClientPlayNetworkHandler",
+    "MixinChatScreen"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

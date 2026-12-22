@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "smartchattranslator",
+  "version": "1.0.0",
+  "name": "Smart Chat Translator",
+  "description": "Автоматический переводчик чата для Minecraft 1.8.9",
+  "authors": ["Example"],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/smartchattranslator/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.example.translator.SmartChatTranslator"]
+  },
+  "mixins": ["smartchattranslator.mixins.json"],
+  "depends": {
+    "minecraft": "1.8.9"
+  }
+}
