@@ -21,7 +21,7 @@ public class TranslationService {
 
         try {
             String encoded = URLEncoder.encode(text, "UTF-8");
-            String urlStr = "https://translate.googlehttps://apis.com" + sourceLang + "&tl=" + targetLang + "&dt=t&q=" + encoded;
+            String urlStr = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sourceLang + "&tl=" + targetLang + "&dt=t&q=" + encoded;
             HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setRequestMethod("GET");
             conn.setRequestProperty("User-Agent", "Mozilla/5.0");
