@@ -27,7 +27,7 @@ public class ChatMessageHandler {
             playerName = raw.substring(0, colon).trim();
             message = raw.substring(colon + 2).trim();
         }
-        if (message.length() < 2) return;
+        if (message.length() < 2 || raw.contains("slid into the lobby") || raw.contains("Tipping") || raw.contains("Connected.")) return;
 
         if (playerName != null && cfg.isAntiSpam()) {
             if (SmartChatTranslator.getInstance().getSpamFilter().isSpam(playerName, cfg.getSpamThreshold(), cfg.getSpamTimeWindow())) {
