@@ -5,7 +5,6 @@
   "client": [
     "MixinClientPlayNetworkHandler",
     "MixinChatScreen",
-    "MixinMinecraftTick"
   ],
   "injectors": {
     "defaultRequire": 1
