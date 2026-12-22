@@ -1,119 +1,109 @@
 package com.example.translator;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.text.LiteralText;
-import net.minecraft.text.Text;
+import net.minecraft.network.packet.c2s.play.ChatMessageC2SPacket;
 import net.minecraft.text.ClickEvent;
 import net.minecraft.text.HoverEvent;
+import net.minecraft.text.LiteralText;
 import net.minecraft.text.Style;
+import net.minecraft.text.Text;
 
 public class ChatMessageHandler {
     public static void handleIncomingMessage(Text originalText) {
-        if (!SmartChatTranslator.getInstance().getConfig().isAutoTranslate()) {
-            return;
+        TranslatorConfig cfg = SmartChatTranslator.getInstance().getConfig();
+        if (!cfg.isAutoTranslate()) return;
+
+        String raw = originalText.getString().replaceAll("§[0-9a-fk-or]", "").trim();
+        if (raw.isEmpty() || raw.startsWith("↳") || raw.startsWith("[Перевод]")) return;
+
+        // Не переводим русские сообщения (даже если в них есть ники/теги на английском)
+        if ("ru".equals(cfg.getTargetLanguage()) && raw.matches(".*[А-яЁё].*")) return;
+        if (!raw.matches(".*[a-zA-Z].*")) return;
+
+        String playerName = null;
+        String message = raw;
+        int colon = raw.indexOf(": ");
+        if (colon > 0) {
+            playerName = raw.substring(0, colon).trim();
+            message = raw.substring(colon + 2).trim();
         }
+        if (message.length() < 2) return;
 
-        String originalMessage = originalText.getString();
-        if (!containsEnglish(originalMessage)) {
-            return;
-        }
-
-        String playerName = extractPlayerName(originalMessage);
-        String message = extractMessage(originalMessage);
-
-        if (message == null || message.isEmpty()) {
-            return;
-        }
-
-        if (playerName != null && SmartChatTranslator.getInstance().getConfig().isAntiSpam()) {
-            if (SmartChatTranslator.getInstance().getSpamFilter().isSpam(
-                playerName,
-                SmartChatTranslator.getInstance().getConfig().getSpamThreshold(),
-                SmartChatTranslator.getInstance().getConfig().getSpamTimeWindow()
-            )) {
+        if (playerName != null && cfg.isAntiSpam()) {
+            if (SmartChatTranslator.getInstance().getSpamFilter().isSpam(playerName, cfg.getSpamThreshold(), cfg.getSpamTimeWindow())) {
                 return;
             }
         }
 
+        final String cleanMsg = message;
         new Thread(() -> {
-            try {
-                String translated = SmartChatTranslator.getInstance().getTranslationService()
-                    .translate(message, "en", SmartChatTranslator.getInstance().getConfig().getTargetLanguage());
-
-                if (translated != null && !translated.equals(message)) {
-                    String color = SmartChatTranslator.getInstance().getConfig().getTranslationColor();
-                    
-                    Style style = new Style()
-                        .setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, translated))
-                        .setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, 
-                            new LiteralText("§7Оригинал: §f" + message + "\n§7Нажмите для вставки в чат")));
-
-                    Text translatedText = new LiteralText(color + "[Перевод] " + translated).setStyle(style);
-                    
-                    Minecraft.getInstance().execute(() -> {
-                        // 4. Исправлено: getChat() -> getChatHud()
-                        Minecraft.getInstance().player.sendMessage(translatedText);
-                    });
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
+            String translated = SmartChatTranslator.getInstance().getTranslationService()
+                .translate(cleanMsg, "auto", cfg.getTargetLanguage());
+            if (translated != null && !translated.equalsIgnoreCase(cleanMsg)) {
+                Style style = new Style()
+                    .setClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, translated))
+                    .setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                        new LiteralText("§7Оригинал: §f" + cleanMsg + "\n§eНажми, чтобы скопировать")));
+                Text line = new LiteralText("§7  ↳ " + cfg.getTranslationColor() + translated).setStyle(style);
+                Minecraft.getInstance().execute(() -> {
+                    if (Minecraft.getInstance().player != null) {
+                        Minecraft.getInstance().player.sendMessage(line);
+                    }
+                });
             }
         }).start();
     }
 
     public static boolean handleOutgoingMessage(String message) {
-        // 2. Обработка префикса ?: перевод и ОТПРАВКА на сервер
-        if (message.startsWith("?")) {
-            String textToTranslate = message.substring(1).trim();
-            if (!textToTranslate.isEmpty()) {
-                new Thread(() -> {
-                    try {
-                        String translated = SmartChatTranslator.getInstance().getTranslationService()
-                            .translate(textToTranslate, "ru", "en");
+        TranslatorConfig cfg = SmartChatTranslator.getInstance().getConfig();
 
-                        if (translated != null && !translated.isEmpty()) {
-                            Minecraft.getInstance().execute(() -> {
+        // Поддержка ?текст, ?!текст, !?текст и /msg ник ?текст
+        if (message.startsWith("?") || message.startsWith("!?") || message.contains(" ?")) {
+            String prefix = "";
+            String toTranslate = message;
+
+            if (message.startsWith("?!")) {
+                prefix = "!";
+                toTranslate = message.substring(2).trim();
+            } else if (message.startsWith("!?")) {
+                prefix = "!";
+                toTranslate = message.substring(2).trim();
+            } else if (message.startsWith("?")) {
+                toTranslate = message.substring(1).trim();
+            } else if (message.startsWith("/") && message.contains(" ?")) {
+                int idx = message.indexOf(" ?");
+                prefix = message.substring(0, idx + 1);
+                toTranslate = message.substring(idx + 2).trim();
+            }
+
+            if (!toTranslate.isEmpty()) {
+                final String finalPrefix = prefix;
+                final String finalText = toTranslate;
+                new Thread(() -> {
+                    String translated = SmartChatTranslator.getInstance().getTranslationService()
+                        .translate(finalText, "ru", "en");
+                    if (translated != null && !translated.isEmpty()) {
+                        Minecraft.getInstance().execute(() -> {
+                            if (Minecraft.getInstance().getNetworkHandler() != null) {
                                 Minecraft.getInstance().getNetworkHandler().sendPacket(
-                                    new net.minecraft.network.packet.c2s.play.ChatMessageC2SPacket(translated)
+                                    new ChatMessageC2SPacket(finalPrefix + translated)
                                 );
-                            });
-                        }
-                    } catch (Exception e) {
-                        e.printStackTrace();
+                            }
+                        });
                     }
                 }).start();
-                return true; // Отменяем отправку оригинала
+                return true;
             }
         }
 
-        // 2. Фикс глобального чата !: отправка с самим знаком ! в начале (без substring)
-        if (SmartChatTranslator.getInstance().getConfig().isFixGlobalChat() && message.startsWith("!")) {
-            Minecraft.getInstance().getNetworkHandler().sendPacket(
-                new net.minecraft.network.packet.c2s.play.ChatMessageC2SPacket(message)
-            );
-            return true; // Отменяем стандартную отправку
+        // Фикс глобального чата ! с максимальным приоритетом
+        if (cfg.isFixGlobalChat() && message.startsWith("!")) {
+            if (Minecraft.getInstance().getNetworkHandler() != null) {
+                Minecraft.getInstance().getNetworkHandler().sendPacket(new ChatMessageC2SPacket(message));
+            }
+            return true;
         }
 
         return false;
-    }
-
-    private static boolean containsEnglish(String text) {
-        return text.matches(".*[a-zA-Z].*");
-    }
-
-    private static String extractPlayerName(String message) {
-        int colonIndex = message.indexOf(": ");
-        if (colonIndex > 0) {
-            return message.substring(0, colonIndex).replaceAll("§[0-9a-fk-or]", "").trim();
-        }
-        return null;
-    }
-
-    private static String extractMessage(String message) {
-        int colonIndex = message.indexOf(": ");
-        if (colonIndex > 0) {
-            return message.substring(colonIndex + 2).replaceAll("§[0-9a-fk-or]", "").trim();
-        }
-        return message.replaceAll("§[0-9a-fk-or]", "").trim();
     }
 }

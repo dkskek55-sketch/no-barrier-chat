@@ -1,5 +1,8 @@
 package com.example.translator;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -9,76 +12,46 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class TranslationService {
-    private Map<String, CachedTranslation> cache = new ConcurrentHashMap<>();
-    private static final String API_URL = "https://api.mymemory.translated.net/get?q=%s&langpair=%s|%s";
+    private final Map<String, String> cache = new ConcurrentHashMap<>();
 
     public String translate(String text, String sourceLang, String targetLang) {
-        String cacheKey = text + "|" + sourceLang + "|" + targetLang;
-        
-        CachedTranslation cached = cache.get(cacheKey);
-        if (cached != null && !cached.isExpired()) {
-            return cached.translation;
-        }
+        if (text == null || text.trim().isEmpty()) return text;
+        String key = sourceLang + "|" + targetLang + "|" + text.trim();
+        if (cache.containsKey(key)) return cache.get(key);
 
         try {
-            String encodedText = URLEncoder.encode(text, "UTF-8");
-            String urlString = String.format(API_URL, encodedText, sourceLang, targetLang);
-            
-            URL url = new URL(urlString);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            String encoded = URLEncoder.encode(text, "UTF-8");
+            String urlStr = "https://googleapis.com" + sourceLang + "&tl=" + targetLang + "&dt=t&q=" + encoded;
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(4000);
 
-            if (conn.getResponseCode() == 200) {
-                BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-                StringBuilder response = new StringBuilder();
-                String line;
-                while ((line = in.readLine()) != null) {
-                    response.append(line);
-                }
-                in.close();
+            BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = in.readLine()) != null) sb.append(line);
+            in.close();
 
-                String translated = extractTranslation(response.toString());
-                if (translated != null && !translated.isEmpty()) {
-                    cache.put(cacheKey, new CachedTranslation(translated));
-                    return translated;
+            JsonArray arr = new JsonParser().parse(sb.toString()).getAsJsonArray().get(0).getAsJsonArray();
+            StringBuilder out = new StringBuilder();
+            for (JsonElement el : arr) {
+                JsonArray part = el.getAsJsonArray();
+                if (part.size() > 0 && !part.get(0).isJsonNull()) {
+                    out.append(part.get(0).getAsString());
                 }
+            }
+            String res = out.toString().trim();
+            if (!res.isEmpty()) {
+                cache.put(key, res);
+                return res;
             }
         } catch (Exception e) {
             e.printStackTrace();
         }
-
         return text;
     }
 
-    private String extractTranslation(String jsonResponse) {
-        int start = jsonResponse.indexOf("\"responseData\":{\"translatedText\":\"");
-        if (start == -1) return null;
-        start += 34;
-        int end = jsonResponse.indexOf("\"", start);
-        if (end == -1) return null;
-        
-        String translated = jsonResponse.substring(start, end);
-        return translated.replace("\\/", "/").replace("\\\"", "\"");
-    }
-
-    public void clearCache() {
-        cache.clear();
-    }
-
-    private class CachedTranslation {
-        String translation;
-        long timestamp;
-        static final long TTL = 3600000; // 1 час
-
-        CachedTranslation(String translation) {
-            this.translation = translation;
-            this.timestamp = System.currentTimeMillis();
-        }
-
-        boolean isExpired() {
-            return System.currentTimeMillis() - timestamp > TTL;
-        }
-    }
+    public void clearCache() { cache.clear(); }
 }

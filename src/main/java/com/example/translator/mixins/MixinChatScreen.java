@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-// 3. Исправлено: добавлен priority = 2000 для перехвата раньше других модов
-@Mixin(value = ChatScreen.class, priority = 2000)
+// 3. Исправлено: добавлен priority = 99999 для перехвата раньше других модов
+@Mixin(value = ChatScreen.class, priority = 99999)
 public class MixinChatScreen {
     // 3. Исправлено: использование @Shadow вместо прямого обращения chatScreen.chatField
     @Shadow protected TextFieldWidget chatField;
